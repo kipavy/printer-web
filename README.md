@@ -9,6 +9,7 @@ Print from your phone to the family printer: open a web page, pick a file, tap P
 - Print from any phone browser: PDF, PostScript, JPEG, PNG, GIF, TIFF, BMP, HEIC/HEIF photos and plain text
 - Preview before printing
 - Colour or black and white, duplex, number of copies, page selection, paper size and tray
+- Works with IPP/AirPrint printers, CUPS queues, PostScript and PCL printers on port 9100, Brother GDI lasers (built-in brlaser driver) and any command-line driver
 - A shared queue, so everyone sees what is printing and what is waiting
 - Printer status and supplies (toner, paper, covers) when the printer reports them
 - Optional cost estimate per job
@@ -55,17 +56,17 @@ Everything is set with environment variables.
 | `PUBLIC_URL` | (from the request) | Address shown in the QR poster, e.g. `http://192.168.1.10:28431` (must start with `http://` or `https://`). Also allows that host name (see Security). |
 | `PRINTER_NAME` | `Printer` | Name shown in the UI and on the poster. |
 | `PRINTER_LOCATION` | empty | Where the printer is, shown on the poster. |
-| `PRINTER_BACKEND` | `ipp` | `ipp`, `cups`, `raw` or `command`. |
-| `PRINTER_URI` | empty | `ipp://` or `ipps://` URI for `ipp`/`cups` (`http://` and `https://` work too); `socket://host[:9100]` for `raw`. Required for those three backends. |
+| `PRINTER_BACKEND` | `ipp` | `ipp`, `cups`, `raw`, `brlaser` or `command`. |
+| `PRINTER_URI` | empty | `ipp://` or `ipps://` URI for `ipp`/`cups` (`http://` and `https://` work too); `socket://host[:9100]` for `raw` and `brlaser`. Required for those four backends. |
 | `PRINTER_TLS_INSECURE` | `false` | Accept a self-signed certificate on `ipps://`. |
 | `PRINTER_RAW_LANGUAGE` | `ps` | `raw` only: `ps` (PostScript) or `pcl`. |
 | `PRINTER_COMMAND` | empty | `command` only, required: a JSON array of strings, run without a shell. See the tokens below. |
 | `PRINTER_PROBE` | empty | `command` only, optional: `host:port` of the printer, e.g. `192.168.1.50:9100`. When set, the printer shows as unreachable when that port does not answer, and jobs are not sent to a printer that is off. |
-| `PRINTER_SNMP` | empty | `raw` and `command`, optional: `host` or `host:port` (port 161) of the printer's SNMP agent, e.g. `192.168.1.50`. Shows toner levels and paper, jam and cover alerts. Used by `ipp`/`cups` only for toner levels the printer does not report over IPP. Each request is retried once, and a whole read takes at most 4 s; if SNMP does not answer, the page just shows no levels. |
+| `PRINTER_SNMP` | empty | `raw`, `brlaser` and `command`, optional: `host` or `host:port` (port 161) of the printer's SNMP agent, e.g. `192.168.1.50`. Shows toner levels and paper, jam and cover alerts. Used by `ipp`/`cups` only for toner levels the printer does not report over IPP. Each request is retried once, and a whole read takes at most 4 s; if SNMP does not answer, the page just shows no levels. |
 | `PRINTER_SNMP_COMMUNITY` | `public` | SNMP v1 community for `PRINTER_SNMP`. SNMP v1 sends it in clear text on the network, so do not reuse a password here. |
 | `PRINTER_COLOR` | `false` | Declare a colour printer (`raw` and `command`; IPP printers report it themselves). |
-| `PRINTER_DUPLEX` | `false` | Declare two-sided printing (`raw` and `command`). |
-| `PRINTER_PAPERS` | `A4` | Comma-separated paper names (`raw` and `command`). The first is the default. No spaces inside a name. |
+| `PRINTER_DUPLEX` | `false` | Declare two-sided printing (`raw`, `brlaser` and `command`; with `brlaser` only for models that have it, such as the HL-L2350DW). |
+| `PRINTER_PAPERS` | `A4` | Comma-separated paper names (`raw`, `brlaser` and `command`). The first is the default. No spaces inside a name. |
 | `PRINTER_TRAYS` | empty | Comma-separated tray names (`raw` and `command`). No spaces inside a name. |
 | `PRINTER_MODEL` | empty | Model name shown on the printer page. |
 | `PRINTER_PPM` | `0` | Pages per minute, shown on the printer page. |
@@ -86,9 +87,10 @@ Booleans accept `true`/`false`, `1`/`0`, `yes`/`no`. Numbers use a decimal point
 - **IPP / AirPrint (`ipp`)**: the right choice for most printers made in the last ten years. Set `PRINTER_URI=ipp://<printer-ip>/ipp/print` (the path is often `/ipp/print`, `/ipp` or `/ipp/printer`; check the printer's web page or manual). Colour, duplex, paper, trays, status and supplies are read from the printer, and job progress is tracked.
 - **CUPS queue (`cups`)**: you already run CUPS and want to reuse a queue. Use `ipp://<cups-host>:631/printers/<queue>`. It behaves like IPP.
 - **Raw port 9100 (`raw`)**: for PostScript or PCL printers without IPP. Use `PRINTER_URI=socket://<printer-ip>` (port 9100 by default) and `PRINTER_RAW_LANGUAGE=ps` or `pcl` (PCL means PCL XL, also called PCL 6). Declare what the printer can do with `PRINTER_COLOR`, `PRINTER_DUPLEX` and `PRINTER_PAPERS`; two-sided printing is requested in the job itself. Pages are scaled to the chosen paper. Progress is not tracked.
+- **Brother laser (`brlaser`)**: for Brother mono lasers that only speak Brother's own language (no IPP, PostScript or PCL), such as the HL-1110, HL-1210W, HL-L2300 series, DCP-1510 and DCP-L2500 series: see the [brlaser list of supported printers](https://github.com/Owl-Maintain/brlaser#supported-printers). Use `PRINTER_URI=socket://<printer-ip>` (port 9100 by default). Ghostscript renders each page at 600 dpi, the [brlaser](https://github.com/Owl-Maintain/brlaser) driver shipped in the image turns it into the printer's language, and the result goes to port 9100. No CUPS server is needed. Black and white only; declare `PRINTER_DUPLEX` and `PRINTER_PAPERS` like for `raw`. Progress is not tracked. See the [Brother HL-1210W example](#example-brother-hl-1210w).
 - **Command (`command`)**: for anything else, such as a vendor tool or `lp`. You give a command line as a JSON array; printer-web runs it once per job with the PDF to print. Progress is not tracked: the job is "sent" when the command exits successfully. Set `PRINTER_PROBE` so the page knows when the printer is off.
 
-Toner levels and paper alerts for `command`/`raw` printers: set `PRINTER_SNMP` to the printer's address. printer-web then reads the toner levels and the paper, jam and cover alerts over SNMP v1 (standard Printer MIB, plus Ricoh's own toner table), at most every 10 seconds. Each request is retried once after 1 s without an answer, and a whole read is given up after 4 s: the page then shows what was read so far, or no levels. An empty tray or a jam then shows on the page before anyone prints. Whether the printer is on is still decided by `PRINTER_PROBE` or the raw socket, never by SNMP. The community string travels in clear text, as always with SNMP v1.
+Toner levels and paper alerts for `command`, `raw` and `brlaser` printers: set `PRINTER_SNMP` to the printer's address. printer-web then reads the toner levels and the paper, jam and cover alerts over SNMP v1 (standard Printer MIB, plus Ricoh's own toner table), at most every 10 seconds. Each request is retried once after 1 s without an answer, and a whole read is given up after 4 s: the page then shows what was read so far, or no levels. An empty tray or a jam then shows on the page before anyone prints. Whether the printer is on is still decided by `PRINTER_PROBE` or the raw socket, never by SNMP. The community string travels in clear text, as always with SNMP v1.
 
 ### Setting `PRINTER_COMMAND`
 
@@ -176,6 +178,34 @@ printer-web has no login. Anyone who can reach the port can print and see the qu
 - Logs carry job ids and errors, never file contents. They do not include file names, unless your own `PRINTER_COMMAND` prints `{name}` in its error output.
 - The container runs as an unprivileged user.
 
+## Example: Brother HL-1210W
+
+The Brother HL-1210W is a small Wi-Fi mono laser without AirPrint, PostScript or PCL. The official image drives it with the `brlaser` backend, so no derived image is needed:
+
+```yaml
+services:
+  printer-web:
+    image: ghcr.io/kipavy/printer-web
+    restart: unless-stopped
+    stop_grace_period: 15s
+    ports:
+      - "28431:28431"
+    environment:
+      PRINTER_BACKEND: brlaser
+      PRINTER_URI: socket://192.168.1.60   # the printer's address, port 9100
+      PRINTER_NAME: Brother
+      PRINTER_MODEL: Brother HL-1210W
+      PRINTER_PPM: 20
+      PRINTER_DPI: 600
+      PRINTER_PAPERS: A4,A5,Letter,Legal
+      # TN-1050 toner: about 8 € for 1000 pages at 5 % coverage.
+      PRICE_TONER_K: 8
+      YIELD_TONER_K: 1000
+      PRICE_SHEET: 0.01
+```
+
+Give the printer a fixed address (a DHCP reservation in your router) so the URI keeps working. The same setup works for the other Brother models brlaser supports: change the model, speed and toner values.
+
 ## Example: Ricoh SP C240DN
 
 The Ricoh Aficio SP C240DN only speaks a proprietary GDI protocol. [ricoh-spc240](https://github.com/kipavy/ricoh-spc240) is a small driver for it, and printer-web can call it through the `command` backend. [`examples/ricoh/`](examples/ricoh) has a Dockerfile that adds the driver to the printer-web image and an `.env.example` with the matching command:
@@ -197,7 +227,7 @@ go test ./...
 PRINTER_BACKEND=command PRINTER_COMMAND='["true"]' go run ./cmd/printer-web
 ```
 
-Go standard library only. Tests that need `ghostscript`, `enscript`, `libheif-tools` or `tiff-tools` are skipped when a tool is missing. The integration test also needs `ippeveprinter` (package `cups-ipp-utils`). Build the image with `docker build -t printer-web .`.
+Go standard library only. Tests that need `ghostscript`, `enscript`, `libheif-tools`, `tiff-tools` or `brlaser` (`rastertobrlaser`; package `printer-driver-brlaser` on Debian and Ubuntu) are skipped when a tool is missing. The integration test also needs `ippeveprinter` (package `cups-ipp-utils`). Build the image with `docker build -t printer-web .`.
 
 ## License
 

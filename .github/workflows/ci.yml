@@ -20,7 +20,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            ghostscript enscript libheif-examples libtiff-tools cups-ipp-utils
+            ghostscript enscript libheif-examples libtiff-tools cups-ipp-utils printer-driver-brlaser
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -63,9 +63,10 @@ jobs:
 
           # Every tool the app shells out to is in the image.
           docker exec pw sh -ec 'for t in gs enscript tiff2pdf; do command -v "$t"; done'
+          docker exec pw test -x /usr/lib/cups/filter/rastertobrlaser
           docker exec pw sh -c 'command -v heif-convert || command -v heif-dec'
           devices=$(docker exec pw gs -h)
-          for d in pwgraster appleraster pxlmono pxlcolor inkcov ps2write pdfwrite; do
+          for d in pwgraster appleraster pxlmono pxlcolor inkcov ps2write pdfwrite cups; do
             echo "$devices" | grep -qw "$d" || { echo "gs device $d missing"; exit 1; }
           done
 
@@ -119,6 +120,40 @@ jobs:
           case "$state" in sent|done) ;; *) echo "timeout, last state: $state"; exit 1 ;; esac
 
           docker exec pw test -s /tmp/printed.pdf
+
+          # brlaser backend end to end: a fake printer (nc) on port 9100 in the
+          # same container receives what a Brother laser would.
+          docker run -d --name pwb -p 28432:28431 \
+            -e PRINTER_BACKEND=brlaser -e PRINTER_URI=socket://127.0.0.1:9100 \
+            printer-web:ci
+          trap 'docker logs pw || true; docker logs pwb || true' EXIT
+          # Status probes connect too and send nothing, so keep listening and append.
+          docker exec -d pwb sh -c 'while :; do nc -l -p 9100 >> /tmp/out.prn; done'
+          for i in $(seq 1 30); do
+            curl -fs http://localhost:28432/api/config >/dev/null && break
+            sleep 1
+          done
+          jar2=$(mktemp)
+          up=$(curl -fsS -b "$jar2" -c "$jar2" -H 'X-Requested-With: printer-web' \
+            -F "file=@fixtures/t.pdf" http://localhost:28432/api/uploads)
+          up_id=$(echo "$up" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+          job=$(curl -fsS -b "$jar2" -c "$jar2" -H 'X-Requested-With: printer-web' \
+            -H 'Content-Type: application/json' \
+            -d "{\"upload\":\"$up_id\",\"key\":\"ci-br-$GITHUB_RUN_ID\",\"options\":{\"copies\":1,\"sides\":\"one\",\"color\":false,\"paper\":\"A4\"}}" \
+            http://localhost:28432/api/jobs)
+          job_id=$(echo "$job" | sed -n 's/.*"id":"\([^"]*\)".*/\1/p')
+          test -n "$job_id"
+          state=""
+          for i in $(seq 1 60); do
+            state=$(curl -fsS -b "$jar2" http://localhost:28432/api/jobs/"$job_id" \
+              | sed -n 's/.*"state":"\([^"]*\)".*/\1/p')
+            case "$state" in sent|done) break ;; failed) echo "brlaser job failed"; exit 1 ;; esac
+            sleep 1
+          done
+          case "$state" in sent|done) ;; *) echo "brlaser timeout, last state: $state"; exit 1 ;; esac
+          sleep 1
+          docker exec pwb sh -c 'head -c 64 /tmp/out.prn' | grep -aq '@PJL'
+          echo "brlaser output: $(docker exec pwb sh -c 'wc -c < /tmp/out.prn') bytes"
 
       - name: Image size
         run: |
