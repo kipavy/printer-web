@@ -121,15 +121,18 @@ jobs:
 
           docker exec pw test -s /tmp/printed.pdf
 
-          # brlaser backend end to end: a fake printer (nc) on port 9100 in the
-          # same container receives what a Brother laser would.
+          # brlaser backend end to end: a fake printer (socat, sharing pwb's
+          # network) on port 9100 receives what a Brother laser would.
           docker run -d --name pwb -p 28432:28431 \
             -e PRINTER_BACKEND=brlaser -e PRINTER_URI=socket://127.0.0.1:9100 \
             printer-web:ci
-          trap 'docker logs pw || true; docker logs pwb || true' EXIT
-          # Status probes connect too and send nothing: keep listening (-k) and
-          # append; the loop is a fallback for an nc without -k.
-          docker exec -d pwb sh -c 'nc -lk -p 9100 >> /tmp/out.prn || while :; do nc -l -p 9100 >> /tmp/out.prn; done'
+          trap 'docker logs pw || true; docker logs pwb || true; docker logs prn || true' EXIT
+          docker run -d --name prn --network container:pwb alpine/socat \
+            -u TCP-LISTEN:9100,fork,reuseaddr OPEN:/tmp/out.prn,creat,append
+          for i in $(seq 1 30); do
+            docker exec prn sh -c 'netstat -ltn | grep -q ":9100 "' && break
+            sleep 1
+          done
           for i in $(seq 1 30); do
             curl -fs http://localhost:28432/api/config >/dev/null && break
             sleep 1
@@ -153,10 +156,10 @@ jobs:
           done
           case "$state" in sent|done) ;; *) echo "brlaser timeout, last state: $state"; exit 1 ;; esac
           sleep 1
-          docker exec pwb sh -c 'head -c 256 /tmp/out.prn' | grep -aq '@PJL JOB'
-          docker exec pwb grep -aq '@PJL SET PAPER = A4' /tmp/out.prn
-          docker exec pwb grep -aq '@PJL SET DENSITY=0' /tmp/out.prn
-          echo "brlaser output: $(docker exec pwb sh -c 'wc -c < /tmp/out.prn') bytes"
+          docker exec prn sh -c 'head -c 256 /tmp/out.prn' | grep -aq '@PJL JOB'
+          docker exec prn grep -aq '@PJL SET PAPER = A4' /tmp/out.prn
+          docker exec prn grep -aq '@PJL SET DENSITY=0' /tmp/out.prn
+          echo "brlaser output: $(docker exec prn sh -c 'wc -c < /tmp/out.prn') bytes"
 
       - name: Image size
         run: |
