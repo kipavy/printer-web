@@ -156,9 +156,13 @@ jobs:
           done
           case "$state" in sent|done) ;; *) echo "brlaser timeout, last state: $state"; exit 1 ;; esac
           sleep 1
-          docker exec prn sh -c 'head -c 256 /tmp/out.prn' | grep -aq '@PJL JOB'
-          docker exec prn grep -aq '@PJL SET PAPER = A4' /tmp/out.prn
-          docker exec prn grep -aq '@PJL SET DENSITY=0' /tmp/out.prn
+          pjl=$(docker exec prn sh -c 'grep -a "^@PJL" /tmp/out.prn' || true)
+          echo "$pjl"
+          echo "$pjl" | grep -q '^@PJL JOB'
+          echo "$pjl" | grep -q '^@PJL SET PAPER = A4'
+          echo "$pjl" | grep -q '^@PJL SET MEDIATYPE = PLAIN'
+          # Older brlaser releases send no density line; when present it must be 0.
+          if echo "$pjl" | grep -q 'DENSITY='; then echo "$pjl" | grep -q '^@PJL SET DENSITY=0'; fi
           echo "brlaser output: $(docker exec prn sh -c 'wc -c < /tmp/out.prn') bytes"
 
       - name: Image size
