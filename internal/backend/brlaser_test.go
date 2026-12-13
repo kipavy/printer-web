@@ -208,10 +208,14 @@ func TestBrlaserRealPipeline(t *testing.T) {
 	if !strings.HasPrefix(got, want) || !strings.Contains(got, "@PJL EOJ") || len(got) < 1000 {
 		t.Errorf("output %d bytes, starts %q", len(got), got[:min(len(got), 160)])
 	}
-	for _, line := range []string{"@PJL SET PAPER = LETTER", "@PJL SET MEDIATYPE = PLAIN", "@PJL SET DENSITY=0", "@PJL SET RESOLUTION = 600", "@PJL SET SOURCETRAY = AUTO"} {
+	for _, line := range []string{"@PJL SET PAPER = LETTER", "@PJL SET MEDIATYPE = PLAIN", "@PJL SET RESOLUTION = 600", "@PJL SET SOURCETRAY = AUTO"} {
 		if !strings.Contains(got, line+"\n") {
 			t.Errorf("missing %q in the PJL header", line)
 		}
+	}
+	// Older brlaser releases (before 6.2.7) send no density line.
+	if strings.Contains(got, "@PJL SET DENSITY=") && !strings.Contains(got, "@PJL SET DENSITY=0\n") {
+		t.Error("toner density is not the default")
 	}
 }
 
