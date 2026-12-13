@@ -87,7 +87,7 @@ func TestBrlaserDuplexFlags(t *testing.T) {
 	if _, err := b.Submit(ctx(t), writeFile(t, "a.pdf", "x"), "n", Options{Sides: "short"}); err != nil {
 		t.Fatal(err)
 	}
-	if len(call.extra) != 0 {
+	if strings.Contains(strings.Join(call.extra, " "), "Duplex") {
 		t.Errorf("undeclared duplex sent flags %v", call.extra)
 	}
 	cfg.Declared.Duplex = true
@@ -96,7 +96,7 @@ func TestBrlaserDuplexFlags(t *testing.T) {
 		if _, err := b.Submit(ctx(t), writeFile(t, "a.pdf", "x"), "n", Options{Sides: sides}); err != nil {
 			t.Fatal(err)
 		}
-		if got := strings.Join(call.extra, " "); got != want {
+		if got := strings.Join(call.extra, " "); !strings.HasSuffix(got, " "+want) {
 			t.Errorf("%s: %q, want %q", sides, got, want)
 		}
 	}
@@ -199,7 +199,7 @@ func TestBrlaserRealPipeline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := nb.Submit(ctx(t), pdf, "test", Options{Copies: 1}); err != nil {
+	if _, err := nb.Submit(ctx(t), pdf, "test", Options{Copies: 1, Paper: "Letter"}); err != nil {
 		t.Fatal(err)
 	}
 	// brlaser starts a job with 128 NUL bytes, then the PJL header.
@@ -207,5 +207,28 @@ func TestBrlaserRealPipeline(t *testing.T) {
 	want := strings.Repeat("\x00", 128) + "\x1b%-12345X@PJL\n@PJL JOB NAME=\""
 	if !strings.HasPrefix(got, want) || !strings.Contains(got, "@PJL EOJ") || len(got) < 1000 {
 		t.Errorf("output %d bytes, starts %q", len(got), got[:min(len(got), 160)])
+	}
+	for _, line := range []string{"@PJL SET PAPER = LETTER", "@PJL SET MEDIATYPE = PLAIN", "@PJL SET DENSITY=0", "@PJL SET RESOLUTION = 600", "@PJL SET SOURCETRAY = AUTO"} {
+		if !strings.Contains(got, line+"\n") {
+			t.Errorf("missing %q in the PJL header", line)
+		}
+	}
+}
+
+// TestBrlaserPageHeader: without a PPD the raster header must still carry
+// what brlaser turns into PJL: paper name, plain paper, normal density.
+func TestBrlaserPageHeader(t *testing.T) {
+	addr, _ := listen(t)
+	cfg := brlaserConfig(addr)
+	cfg.Declared.Papers = []string{"A5", "Letter"}
+	b, call := fakeBrlaser(t, cfg)
+	for paper, name := range map[string]string{"letter": "Letter", "": "A5", "Legal": "Legal"} {
+		if _, err := b.Submit(ctx(t), writeFile(t, "a.pdf", "x"), "n", Options{Paper: paper}); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"-scupsPageSizeName=" + name, "-sMediaType=PLAIN", "-dcupsInteger11=100"}
+		if got := strings.Join(call.extra, " "); got != strings.Join(want, " ") {
+			t.Errorf("paper %q: extra %q, want %q", paper, got, want)
+		}
 	}
 }

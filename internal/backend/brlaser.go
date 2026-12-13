@@ -85,8 +85,17 @@ func (b *brlaserBackend) Status(ctx context.Context) (Status, error) {
 	return b.snmp.merge(ctx, st), nil
 }
 
-// duplexFlags are the Ghostscript flags that put duplex in the raster
-// header. Nothing when duplex is not declared.
+// pageFlags are the Ghostscript flags that fill the raster header fields a
+// PPD would set and brlaser turns into PJL: the paper name (brlaser falls
+// back to A4 for an unknown one), plain paper, normal toner density
+// (cupsInteger11 = 100; 0 would mean -100), then duplex when declared.
+func (b *brlaserBackend) pageFlags(o Options) []string {
+	f := []string{"-scupsPageSizeName=" + paperName(o.Paper, b.cfg.Declared.Papers), "-sMediaType=PLAIN", "-dcupsInteger11=100"}
+	return append(f, b.duplexFlags(o.Sides)...)
+}
+
+// duplexFlags put duplex in the raster header. Nothing when duplex is not
+// declared.
 func (b *brlaserBackend) duplexFlags(sides string) []string {
 	if !b.cfg.Declared.Duplex {
 		return nil
@@ -103,7 +112,7 @@ func (b *brlaserBackend) Submit(ctx context.Context, pdf, name string, o Options
 	paper := sheetFor(o.Paper, b.cfg.Declared.Papers)
 	ctx, cancel := context.WithTimeout(ctx, submitTimeout)
 	defer cancel()
-	err := convertAndRun(ctx, b.convert, b.tmp, pdf, "application/vnd.cups-raster", false, paper, b.duplexFlags(o.Sides), func(raster string, _ int64) error {
+	err := convertAndRun(ctx, b.convert, b.tmp, pdf, "application/vnd.cups-raster", false, paper, b.pageFlags(o), func(raster string, _ int64) error {
 		out, err := b.runFilter(ctx, raster, name)
 		if err != nil {
 			return err

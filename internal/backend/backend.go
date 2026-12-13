@@ -187,15 +187,24 @@ func PaperSize(name string) (w, h float64, ok bool) {
 	return 0, 0, false
 }
 
+// paperName is the canonical name of the chosen paper, else of the first
+// known default paper, else A4.
+func paperName(paper string, defaults []string) string {
+	for _, n := range append([]string{paper}, defaults...) {
+		for _, p := range papers {
+			if strings.EqualFold(p.name, strings.TrimSpace(n)) {
+				return p.name
+			}
+		}
+	}
+	return "A4"
+}
+
 // sheetFor is the size of the chosen paper, else of the first known default
 // paper, else A4.
 func sheetFor(paper string, defaults []string) sheet {
-	for _, n := range append([]string{paper}, defaults...) {
-		if w, h, ok := PaperSize(n); ok {
-			return sheet{w, h}
-		}
-	}
-	return sheet{595.28, 841.89}
+	w, h, _ := PaperSize(paperName(paper, defaults))
+	return sheet{w, h}
 }
 
 // stateLog logs a change to or from "unreachable" once per change.

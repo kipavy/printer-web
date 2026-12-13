@@ -127,8 +127,9 @@ jobs:
             -e PRINTER_BACKEND=brlaser -e PRINTER_URI=socket://127.0.0.1:9100 \
             printer-web:ci
           trap 'docker logs pw || true; docker logs pwb || true' EXIT
-          # Status probes connect too and send nothing, so keep listening and append.
-          docker exec -d pwb sh -c 'while :; do nc -l -p 9100 >> /tmp/out.prn; done'
+          # Status probes connect too and send nothing: keep listening (-k) and
+          # append; the loop is a fallback for an nc without -k.
+          docker exec -d pwb sh -c 'nc -lk -p 9100 >> /tmp/out.prn || while :; do nc -l -p 9100 >> /tmp/out.prn; done'
           for i in $(seq 1 30); do
             curl -fs http://localhost:28432/api/config >/dev/null && break
             sleep 1
@@ -153,6 +154,8 @@ jobs:
           case "$state" in sent|done) ;; *) echo "brlaser timeout, last state: $state"; exit 1 ;; esac
           sleep 1
           docker exec pwb sh -c 'head -c 256 /tmp/out.prn' | grep -aq '@PJL JOB'
+          docker exec pwb grep -aq '@PJL SET PAPER = A4' /tmp/out.prn
+          docker exec pwb grep -aq '@PJL SET DENSITY=0' /tmp/out.prn
           echo "brlaser output: $(docker exec pwb sh -c 'wc -c < /tmp/out.prn') bytes"
 
       - name: Image size
