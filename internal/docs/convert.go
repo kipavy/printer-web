@@ -19,8 +19,12 @@ const (
 	devPXL   = "pxlcolor"
 	devPXLBW = "pxlmono"
 	devInk   = "inkcov"
+	// devCUPS is the CUPS raster device, the input of the brlaser filter.
+	devCUPS = "cups"
 
 	rasterDPI = 300
+	// brlaserDPI is the resolution sent to Brother lasers through brlaser.
+	brlaserDPI = 600
 )
 
 // convertExt maps an output format to a temp file extension.
@@ -34,6 +38,8 @@ func convertExt(format string) string {
 		return ".ps"
 	case "application/vnd.hp-pcl":
 		return ".pcl"
+	case "application/vnd.cups-raster":
+		return ".ras"
 	}
 	return ".out"
 }
@@ -72,6 +78,10 @@ func convertArgs(pdf, format string, color bool, paperW, paperH float64, out str
 			dev = devPXLBW
 		}
 		a = append(a, "-sDEVICE="+dev, dpi)
+	case "application/vnd.cups-raster":
+		// brlaser only accepts 1-bit black (colour space 3 = K), whatever color says.
+		a = append(a, "-sDEVICE="+devCUPS, "-r"+strconv.Itoa(brlaserDPI),
+			"-dcupsColorSpace=3", "-dcupsBitsPerColor=1", "-dcupsColorOrder=0")
 	default:
 		return nil, fmt.Errorf("unsupported output format %q", format)
 	}

@@ -41,7 +41,7 @@ type Config struct {
 	PublicURL       string
 	PrinterName     string
 	PrinterLocation string
-	Backend         string // ipp | cups | raw | command
+	Backend         string // ipp | cups | raw | brlaser | command
 	PrinterURI      string
 	PrinterProbe    string // optional host:port checked by the command backend
 	SNMP            string // optional host:port of the SNMP agent (port 161 by default)
@@ -152,7 +152,7 @@ func Load(getenv func(string) string) (Config, error) {
 		PublicURL:       l.str("PUBLIC_URL", ""),
 		PrinterName:     l.str("PRINTER_NAME", "Printer"),
 		PrinterLocation: l.str("PRINTER_LOCATION", ""),
-		Backend:         l.oneOf("PRINTER_BACKEND", "ipp", "ipp", "cups", "raw", "command"),
+		Backend:         l.oneOf("PRINTER_BACKEND", "ipp", "ipp", "cups", "raw", "brlaser", "command"),
 		PrinterURI:      l.str("PRINTER_URI", ""),
 		PrinterProbe:    l.str("PRINTER_PROBE", ""),
 		SNMPCommunity:   l.str("PRINTER_SNMP_COMMUNITY", "public"),
@@ -245,10 +245,10 @@ func (c *Config) validateBackend(rawCmd string) error {
 		if !ok {
 			return fmt.Errorf("PRINTER_URI must be an ipp:// or ipps:// URI for backend %q, e.g. ipp://192.168.1.50/ipp/print, got %q", c.Backend, c.PrinterURI)
 		}
-	case "raw":
+	case "raw", "brlaser":
 		u, err := url.Parse(c.PrinterURI)
 		if err != nil || u.Scheme != "socket" || u.Hostname() == "" {
-			return fmt.Errorf("PRINTER_URI must be socket://host[:port] for backend raw, got %q", c.PrinterURI)
+			return fmt.Errorf("PRINTER_URI must be socket://host[:port] for backend %s, got %q", c.Backend, c.PrinterURI)
 		}
 		if u.Port() == "" {
 			c.PrinterURI = "socket://" + u.Hostname() + ":9100"

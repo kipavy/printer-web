@@ -3,7 +3,6 @@ package backend
 import (
 	"context"
 	"fmt"
-	"io"
 	"net"
 	"net/url"
 	"os"
@@ -139,40 +138,7 @@ func (b *rawBackend) Submit(ctx context.Context, pdf, name string, o Options) (H
 	ctx, cancel := context.WithTimeout(ctx, submitTimeout)
 	defer cancel()
 	err := convertAndRun(ctx, b.convert, b.tmp, pdf, format, o.Color, paper, flags, func(path string, _ int64) error {
-		f, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		conn, err := b.dial(ctx, dialTimeout)
-		if err != nil {
-			return err
-		}
-		defer conn.Close()
-		if dl, ok := ctx.Deadline(); ok {
-			_ = conn.SetDeadline(dl)
-		}
-		// Unblock a stuck write when ctx is cancelled.
-		stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Unix(1, 0)) })
-		defer stop()
-		fail := func(err error) error {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			return err
-		}
-		for i := 0; i < clampCopies(o.Copies); i++ {
-			if _, err := f.Seek(0, io.SeekStart); err != nil {
-				return err
-			}
-			if _, err := conn.Write(header); err != nil {
-				return fail(err)
-			}
-			if _, err := io.Copy(conn, f); err != nil {
-				return fail(err)
-			}
-		}
-		return nil
+		return sendCopies(ctx, b.probe, path, header, o.Copies)
 	})
 	return Handle{}, err
 }

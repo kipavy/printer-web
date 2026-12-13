@@ -252,3 +252,24 @@ func TestPrinterSNMP(t *testing.T) {
 		t.Fatalf("community %q", c.SNMPCommunity)
 	}
 }
+
+func TestBrlaserBackendAccepted(t *testing.T) {
+	c, err := Load(env(map[string]string{"PRINTER_BACKEND": "brlaser", "PRINTER_URI": "socket://10.0.0.5:9100"}))
+	if err != nil || c.Backend != "brlaser" || c.PrinterURI != "socket://10.0.0.5:9100" {
+		t.Fatalf("%+v %v", c.Backend, err)
+	}
+}
+
+func TestBrlaserURIDefaultPort(t *testing.T) {
+	c, err := Load(env(map[string]string{"PRINTER_BACKEND": "brlaser", "PRINTER_URI": "socket://10.0.0.5"}))
+	if err != nil || c.PrinterURI != "socket://10.0.0.5:9100" {
+		t.Fatalf("%q %v", c.PrinterURI, err)
+	}
+}
+
+func TestBrlaserURIRequired(t *testing.T) {
+	_, err := Load(env(map[string]string{"PRINTER_BACKEND": "brlaser", "PRINTER_URI": "http://10.0.0.5"}))
+	if err == nil || !strings.Contains(err.Error(), "brlaser") {
+		t.Fatalf("err = %v", err)
+	}
+}

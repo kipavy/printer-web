@@ -1,5 +1,5 @@
 // Package backend sends print jobs to a printer through IPP, CUPS, a raw
-// socket or an external command.
+// socket, the brlaser filter for Brother lasers or an external command.
 package backend
 
 import (
@@ -111,6 +111,13 @@ func New(cfg config.Config, tmp string) (Backend, error) {
 		b := newRaw(cfg)
 		b.tmp = tmp
 		return b, nil
+	case "brlaser":
+		b, err := newBrlaser(cfg)
+		if err != nil {
+			return nil, err
+		}
+		b.tmp = tmp
+		return b, nil
 	case "command":
 		return newCommand(cfg)
 	}
@@ -180,15 +187,24 @@ func PaperSize(name string) (w, h float64, ok bool) {
 	return 0, 0, false
 }
 
+// paperName is the canonical name of the chosen paper, else of the first
+// known default paper, else A4.
+func paperName(paper string, defaults []string) string {
+	for _, n := range append([]string{paper}, defaults...) {
+		for _, p := range papers {
+			if strings.EqualFold(p.name, strings.TrimSpace(n)) {
+				return p.name
+			}
+		}
+	}
+	return "A4"
+}
+
 // sheetFor is the size of the chosen paper, else of the first known default
 // paper, else A4.
 func sheetFor(paper string, defaults []string) sheet {
-	for _, n := range append([]string{paper}, defaults...) {
-		if w, h, ok := PaperSize(n); ok {
-			return sheet{w, h}
-		}
-	}
-	return sheet{595.28, 841.89}
+	w, h, _ := PaperSize(paperName(paper, defaults))
+	return sheet{w, h}
 }
 
 // stateLog logs a change to or from "unreachable" once per change.
