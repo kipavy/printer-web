@@ -202,8 +202,10 @@ func TestBrlaserRealPipeline(t *testing.T) {
 	if _, err := nb.Submit(ctx(t), pdf, "test", Options{Copies: 1}); err != nil {
 		t.Fatal(err)
 	}
-	got := <-ch
-	if !strings.HasPrefix(string(got), "\x1b%-12345X@PJL") || len(got) < 200 {
-		t.Errorf("output %d bytes, starts %q", len(got), got[:min(len(got), 20)])
+	// brlaser starts a job with 128 NUL bytes, then the PJL header.
+	got := string(<-ch)
+	want := strings.Repeat("\x00", 128) + "\x1b%-12345X@PJL\n@PJL JOB NAME=\""
+	if !strings.HasPrefix(got, want) || !strings.Contains(got, "@PJL EOJ") || len(got) < 1000 {
+		t.Errorf("output %d bytes, starts %q", len(got), got[:min(len(got), 160)])
 	}
 }

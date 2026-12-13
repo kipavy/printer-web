@@ -152,7 +152,7 @@ jobs:
           done
           case "$state" in sent|done) ;; *) echo "brlaser timeout, last state: $state"; exit 1 ;; esac
           sleep 1
-          docker exec pwb sh -c 'head -c 64 /tmp/out.prn' | grep -aq '@PJL'
+          docker exec pwb sh -c 'head -c 256 /tmp/out.prn' | grep -aq '@PJL JOB'
           echo "brlaser output: $(docker exec pwb sh -c 'wc -c < /tmp/out.prn') bytes"
 
       - name: Image size
