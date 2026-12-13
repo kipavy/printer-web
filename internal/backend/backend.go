@@ -1,5 +1,5 @@
 // Package backend sends print jobs to a printer through IPP, CUPS, a raw
-// socket or an external command.
+// socket, the brlaser filter for Brother lasers or an external command.
 package backend
 
 import (
@@ -109,6 +109,13 @@ func New(cfg config.Config, tmp string) (Backend, error) {
 		return b, nil
 	case "raw":
 		b := newRaw(cfg)
+		b.tmp = tmp
+		return b, nil
+	case "brlaser":
+		b, err := newBrlaser(cfg)
+		if err != nil {
+			return nil, err
+		}
 		b.tmp = tmp
 		return b, nil
 	case "command":
